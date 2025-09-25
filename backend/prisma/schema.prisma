@@ -1,0 +1,378 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                 String   @id @default(cuid())
+  email              String   @unique
+  password           String
+  name               String
+  company            String?
+  sector             String?
+  description        String?
+  offers             Json?
+  needs              Json?
+  location           String?
+  website            String?
+  linkedinUrl        String?
+  avatar             String?
+  verified           Boolean  @default(false)
+  trustScore         Float    @default(0.0)
+  totalEarned        Float    @default(0.0)
+  successfulProjects Int      @default(0)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  // Relaciones existentes
+  sentConnections     Connection[]    @relation("ConnectionSender")
+  receivedConnections Connection[]    @relation("ConnectionReceiver")
+  projects            ProjectMember[]
+  posts               Post[]
+  messages            Message[]
+  proposalResponses ProposalResponse[]   // ← respuestas que envía el usuario
+
+
+  // Nuevas relaciones
+  createdProjects  Project[]         @relation("ProjectCreator")
+  reviews          Review[]          @relation("ReviewAuthor")
+  receivedReviews  Review[]          @relation("ReviewReceiver")
+  proposals        Proposal[]
+  notifications    Notification[]
+  chatParticipants ChatParticipant[]
+
+  @@map("users")
+}
+
+model Connection {
+  id         String           @id @default(cuid())
+  senderId   String
+  receiverId String
+  status     ConnectionStatus @default(PENDING)
+  message    String?
+  trustLevel TrustLevel       @default(LOW)
+  createdAt  DateTime         @default(now())
+  updatedAt  DateTime         @updatedAt
+
+  sender   User @relation("ConnectionSender", fields: [senderId], references: [id])
+  receiver User @relation("ConnectionReceiver", fields: [receiverId], references: [id])
+
+  @@unique([senderId, receiverId])
+  @@map("connections")
+}
+
+model Project {
+  id              String        @id @default(cuid())
+  title           String
+  description     String
+  category        String
+  status          ProjectStatus @default(PLANNING)
+  budget          Float?
+  equity          Json?
+  expectedRevenue Float?
+  startDate       DateTime?
+  endDate         DateTime?
+  tags            Json? // ← era String[] en Postgres
+  requirements    Json?
+  isPublic        Boolean       @default(true)
+  maxMembers      Int           @default(10)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+
+  // Relaciones
+  creatorId  String
+  creator    User            @relation("ProjectCreator", fields: [creatorId], references: [id])
+  members    ProjectMember[]
+  posts      Post[]
+  chats      Chat[]
+  milestones Milestone[]
+  proposals  Proposal[]
+  reviews    Review[] // ← agregado para cerrar la relación con Review.project
+
+  @@map("projects")
+}
+
+model ProjectMember {
+  id           String       @id @default(cuid())
+  userId       String
+  projectId    String
+  role         MemberRole   @default(MEMBER)
+  contribution String?
+  equityShare  Float?
+  status       MemberStatus @default(PENDING)
+  joinedAt     DateTime     @default(now())
+
+  user    User    @relation(fields: [userId], references: [id])
+  project Project @relation(fields: [projectId], references: [id])
+
+  @@unique([userId, projectId])
+  @@map("project_members")
+}
+
+model Chat {
+  id        String   @id @default(cuid())
+  name      String?
+  type      ChatType @default(PROJECT)
+  projectId String?
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  project      Project?          @relation(fields: [projectId], references: [id])
+  participants ChatParticipant[]
+  messages     Message[]
+
+  @@map("chats")
+}
+
+model ChatParticipant {
+  id       String   @id @default(cuid())
+  userId   String
+  chatId   String
+  role     String   @default("member")
+  joinedAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+  chat Chat @relation(fields: [chatId], references: [id])
+
+  @@unique([userId, chatId])
+  @@map("chat_participants")
+}
+
+model Message {
+  id        String      @id @default(cuid())
+  content   String
+  type      MessageType @default(TEXT)
+  chatId    String
+  authorId  String
+  replyToId String?
+  metadata  Json?
+  createdAt DateTime    @default(now())
+  updatedAt DateTime    @updatedAt
+
+  chat    Chat      @relation(fields: [chatId], references: [id])
+  author  User      @relation(fields: [authorId], references: [id])
+  replyTo Message?  @relation("MessageReply", fields: [replyToId], references: [id])
+  replies Message[] @relation("MessageReply")
+
+  @@map("messages")
+}
+
+model Milestone {
+  id          String          @id @default(cuid())
+  projectId   String
+  title       String
+  description String?
+  dueDate     DateTime?
+  status      MilestoneStatus @default(PENDING)
+  assignedTo  String?
+  reward      Float?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id])
+
+  @@map("milestones")
+}
+
+model Proposal {
+  id           String         @id @default(cuid())
+  title        String
+  description  String
+  type         ProposalType
+  budget       Float?
+  timeline     String?
+  requirements Json?
+  status       ProposalStatus @default(OPEN)
+  responses    Int            @default(0)
+  authorId     String
+  projectId    String?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @updatedAt
+
+  author        User               @relation(fields: [authorId], references: [id])
+  project       Project?           @relation(fields: [projectId], references: [id])
+  responsesList ProposalResponse[]
+
+  @@map("proposals")
+}
+
+model ProposalResponse {
+  id         String   @id @default(cuid())
+  proposalId String
+  userId     String
+  message    String
+  budget     Float?
+  timeline   String?
+  portfolio  Json?
+  status     ResponseStatus @default(PENDING)
+  createdAt  DateTime @default(now())
+
+  // Relaciones
+  proposal Proposal @relation(fields: [proposalId], references: [id])
+  user     User     @relation(fields: [userId], references: [id])
+
+  @@unique([proposalId, userId])
+  @@map("proposal_responses")
+}
+
+model Review {
+  id         String   @id @default(cuid())
+  rating     Int
+  comment    String?
+  category   String
+  projectId  String?
+  authorId   String
+  receiverId String
+  isVerified Boolean  @default(false)
+  createdAt  DateTime @default(now())
+
+  author   User     @relation("ReviewAuthor", fields: [authorId], references: [id])
+  receiver User     @relation("ReviewReceiver", fields: [receiverId], references: [id])
+  project  Project? @relation(fields: [projectId], references: [id])
+
+  @@unique([authorId, receiverId, projectId])
+  @@map("reviews")
+}
+
+model Notification {
+  id        String           @id @default(cuid())
+  userId    String
+  title     String
+  message   String
+  type      NotificationType
+  entityId  String?
+  read      Boolean          @default(false)
+  createdAt DateTime         @default(now())
+
+  user User @relation(fields: [userId], references: [id])
+
+  @@map("notifications")
+}
+
+model Post {
+  id        String   @id @default(cuid())
+  title     String
+  content   String
+  type      PostType @default(COLLABORATION)
+  authorId  String
+  projectId String?
+  tags      Json? // ← era String[] en Postgres
+  likes     Int      @default(0)
+  views     Int      @default(0)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  author  User     @relation(fields: [authorId], references: [id])
+  project Project? @relation(fields: [projectId], references: [id])
+
+  @@map("posts")
+}
+
+// Enums
+enum ConnectionStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum TrustLevel {
+  LOW
+  MEDIUM
+  HIGH
+  VERIFIED
+}
+
+enum ProjectStatus {
+  PLANNING
+  RECRUITING
+  IN_PROGRESS
+  TESTING
+  COMPLETED
+  PAUSED
+  CANCELLED
+}
+
+enum MemberRole {
+  CREATOR
+  CO_FOUNDER
+  LEAD
+  MEMBER
+  ADVISOR
+  INVESTOR
+}
+
+enum MemberStatus {
+  PENDING
+  ACTIVE
+  INACTIVE
+  REMOVED
+}
+
+enum ChatType {
+  PROJECT
+  DIRECT
+  GROUP
+}
+
+enum MessageType {
+  TEXT
+  IMAGE
+  FILE
+  SYSTEM
+  PROPOSAL
+  MILESTONE
+}
+
+enum MilestoneStatus {
+  PENDING
+  IN_PROGRESS
+  COMPLETED
+  OVERDUE
+}
+
+enum ProposalType {
+  COLLABORATION
+  PROJECT
+  SERVICE
+  PARTNERSHIP
+  INVESTMENT
+}
+
+enum ProposalStatus {
+  OPEN
+  IN_REVIEW
+  ACCEPTED
+  REJECTED
+  COMPLETED
+}
+
+enum ResponseStatus {
+  PENDING
+  ACCEPTED
+  REJECTED
+}
+
+enum PostType {
+  COLLABORATION
+  RESOURCE_SHARING
+  MENTORING
+  PROJECT_UPDATE
+  ANNOUNCEMENT
+  QUESTION
+  SHOWCASE
+}
+
+enum NotificationType {
+  CONNECTION_REQUEST
+  PROJECT_INVITATION
+  MESSAGE
+  MILESTONE_COMPLETED
+  PROPOSAL_RECEIVED
+  REVIEW_RECEIVED
+  PAYMENT_RECEIVED
+}
